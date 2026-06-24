@@ -1,14 +1,20 @@
 import Link from "next/link";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { AthleteCard } from "@/components/athlete-card";
+import type { RankingEntry } from "@/lib/types/db";
 
 const features = [
   { title: "Organize competições", body: "Crie campeonatos de futsal, vôlei, basquete ou handebol em menos de 5 minutos." },
   { title: "Gerencie jogos",       body: "Gere automaticamente tabelas em formato pontos corridos, grupos ou mata-mata." },
   { title: "Acompanhe resultados", body: "Classificação e artilharia atualizadas em tempo real a cada placar lançado." },
-  { title: "Desenvolva atletas",   body: "Cadastro de atletas com camisa, data de nascimento e ranking de gols por aluno." },
+  { title: "Desenvolva atletas",   body: "Cartas estilo FIFA com avaliações de técnica, físico, disciplina, liderança e mentalidade." },
   { title: "Transparência",        body: "Portal público com URL compartilhável — toda a comunidade escolar acompanha junto." },
 ];
 
-export default function Home() {
+export default async function Home() {
+  const supabase = await createSupabaseServerClient();
+  const { data } = await supabase.rpc('get_global_ranking', { p_limit: 8 });
+  const ranking = ((data ?? []) as RankingEntry[]).slice(0, 8);
   return (
     <div className="flex flex-1 flex-col">
       <header className="bg-navy text-white">
@@ -92,6 +98,27 @@ export default function Home() {
             </ul>
           </div>
         </section>
+
+        {ranking.length > 0 && (
+          <section className="bg-card py-16">
+            <div className="mx-auto max-w-6xl px-6">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-widest text-orange">Ranking ao vivo</p>
+                  <h2 className="mt-1 text-3xl font-black text-navy">Top atletas das escolas</h2>
+                  <p className="mt-1 text-sm text-muted">
+                    Avaliações reais dos professores, atualizadas em tempo real.
+                  </p>
+                </div>
+              </div>
+              <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {ranking.map((r, i) => (
+                  <AthleteCard key={r.athlete_id} rank={i + 1} entry={r} />
+                ))}
+              </div>
+            </div>
+          </section>
+        )}
 
         <section className="bg-navy py-20 text-white">
           <div className="mx-auto max-w-6xl px-6">

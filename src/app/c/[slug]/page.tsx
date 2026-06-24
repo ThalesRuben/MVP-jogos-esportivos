@@ -2,7 +2,8 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { computeStandings, computeScorers, type StandingsMatch, type StandingsResult } from '@/lib/standings';
-import { SPORT_LABEL, FORMAT_LABEL, type SportKind, type FormatKind } from '@/lib/types/db';
+import { AthleteCard } from '@/components/athlete-card';
+import { SPORT_LABEL, FORMAT_LABEL, type SportKind, type FormatKind, type RankingEntry } from '@/lib/types/db';
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -33,6 +34,7 @@ type PublicData = {
     goals_team_b: number | null;
   }[];
   scorers: { athlete_id: string; athlete_name: string; team_id: string; goals: number }[];
+  ranking: RankingEntry[];
 };
 
 export async function generateMetadata({ params }: Props) {
@@ -52,7 +54,8 @@ export default async function PortalPublicoPage({ params }: Props) {
   const payload = data as PublicData | null;
   if (!payload) notFound();
 
-  const { championship: c, teams, matches, scorers } = payload;
+  const { championship: c, teams, matches, scorers, ranking } = payload;
+  const rankingList = (ranking ?? []).map((r) => ({ ...r, sport: c.sport }));
   const teamMap = new Map(teams.map((t) => [t.id, t.name]));
 
   const standingsMatches: StandingsMatch[] = matches
@@ -63,7 +66,7 @@ export default async function PortalPublicoPage({ params }: Props) {
     .map((m) => ({ matchId: m.id, goalsTeamA: m.goals_team_a!, goalsTeamB: m.goals_team_b! }));
 
   const standings = computeStandings(teams.map((t) => t.id), standingsMatches, standingsResults);
-  const ranking = computeScorers(scorers.map((s) => ({ athleteId: s.athlete_id, goals: s.goals })));
+  const scorerRanking = computeScorers(scorers.map((s) => ({ athleteId: s.athlete_id, goals: s.goals })));
   const scorerNameMap = new Map(scorers.map((s) => [s.athlete_id, s.athlete_name]));
 
   const roundsMap = new Map<number, typeof matches>();
@@ -167,12 +170,25 @@ export default async function PortalPublicoPage({ params }: Props) {
         </section>
 
         <section className="mt-8">
+          <h2 className="text-lg font-black text-navy">Ranking de atletas</h2>
+          {rankingList.length === 0 ? (
+            <p className="mt-2 text-sm text-muted">Sem avaliações de atleta ainda.</p>
+          ) : (
+            <div className="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {rankingList.map((r, i) => (
+                <AthleteCard key={r.athlete_id} rank={i + 1} entry={r} />
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="mt-8">
           <h2 className="text-lg font-black text-navy">Artilharia</h2>
-          {ranking.length === 0 ? (
+          {scorerRanking.length === 0 ? (
             <p className="mt-2 text-sm text-muted">Sem gols registrados ainda.</p>
           ) : (
             <ol className="mt-2 divide-y divide-navy/5 rounded-xl border border-navy/10 bg-card">
-              {ranking.map((r, i) => (
+              {scorerRanking.map((r, i) => (
                 <li key={r.athleteId} className="flex items-center justify-between px-4 py-2 text-sm">
                   <span><strong className="text-navy">{i + 1}.</strong> {scorerNameMap.get(r.athleteId) ?? r.athleteId}</span>
                   <span className="font-bold text-orange">{r.goals} gol(s)</span>

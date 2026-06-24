@@ -20,6 +20,17 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </div>
           </Link>
 
+          <nav className="hidden items-center gap-1 text-sm font-semibold md:flex">
+            <Link href="/dashboard" className="rounded-full px-3 py-1.5 text-white/80 transition-colors hover:bg-white/10 hover:text-white">
+              Campeonatos
+            </Link>
+            {membership.role !== 'student' && (
+              <Link href="/atletas" className="rounded-full px-3 py-1.5 text-white/80 transition-colors hover:bg-white/10 hover:text-white">
+                Atletas
+              </Link>
+            )}
+          </nav>
+
           <div className="flex items-center gap-4 text-sm">
             <div className="hidden text-right md:block">
               <p className="text-white/90">

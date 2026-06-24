@@ -55,6 +55,42 @@ export const ROLE_LABEL: Record<MemberRole, string> = {
   student:      'Aluno',
 };
 
+export type AthleteStats = {
+  athlete_id:  string;
+  tecnica:     number;
+  fisico:      number;
+  disciplina:  number;
+  lideranca:   number;
+  mentalidade: number;
+  overall:     number;
+};
+
+export type RankingEntry = {
+  athlete_id:    string;
+  athlete_name:  string;
+  shirt_number:  number | null;
+  team_name:     string;
+  championship_name?: string;
+  school_name?:  string;
+  sport?:        SportKind;
+  tecnica:       number;
+  fisico:        number;
+  disciplina:    number;
+  lideranca:     number;
+  mentalidade:   number;
+  overall:       number;
+};
+
+export const STAT_LABEL = {
+  tecnica:     { short: 'TÉC', long: 'Técnica'     },
+  fisico:      { short: 'FÍS', long: 'Físico'      },
+  disciplina:  { short: 'DIS', long: 'Disciplina'  },
+  lideranca:   { short: 'LID', long: 'Liderança'   },
+  mentalidade: { short: 'MEN', long: 'Mentalidade' },
+} as const;
+
+export type StatKey = keyof typeof STAT_LABEL;
+
 export type Team = {
   id: string;
   championship_id: string;
