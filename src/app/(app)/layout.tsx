@@ -1,18 +1,12 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { signOut } from '../(auth)/actions';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { getCurrentMembership } from '@/lib/auth';
+import { ROLE_LABEL } from '@/lib/types/db';
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const supabase = await createSupabaseServerClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect('/login');
-
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('name, email')
-    .eq('id', user.id)
-    .single();
+  const membership = await getCurrentMembership();
+  if (!membership) redirect('/onboarding');
 
   return (
     <div className="flex flex-1 flex-col">
@@ -27,9 +21,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </Link>
 
           <div className="flex items-center gap-4 text-sm">
-            <span className="hidden text-white/80 md:block">
-              Olá, <strong className="text-white">{profile?.name ?? user.email}</strong>
-            </span>
+            <div className="hidden text-right md:block">
+              <p className="text-white/90">
+                {membership.schoolName || 'Super admin'}
+              </p>
+              <p className="text-[11px] uppercase tracking-wide text-orange">
+                {membership.isSuperAdmin ? 'Super admin' : ROLE_LABEL[membership.role]}
+              </p>
+            </div>
             <form action={signOut}>
               <button
                 type="submit"

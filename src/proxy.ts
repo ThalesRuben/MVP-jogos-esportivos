@@ -39,7 +39,9 @@ export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const isAuthPage  = pathname === '/login' || pathname === '/signup';
   const isProtected =
-    pathname.startsWith('/dashboard') || pathname.startsWith('/campeonatos');
+    pathname.startsWith('/dashboard') ||
+    pathname.startsWith('/campeonatos') ||
+    pathname.startsWith('/onboarding');
 
   if (!user && isProtected) {
     const url = request.nextUrl.clone();

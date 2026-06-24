@@ -28,11 +28,25 @@ export async function createChampionship(formData: FormData) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect('/login');
 
+  const { data: membership } = await supabase
+    .from('memberships')
+    .select('school_id, role')
+    .eq('user_id', user.id)
+    .limit(1)
+    .maybeSingle();
+
+  if (!membership) {
+    redirect('/onboarding');
+  }
+  if (!['school_admin', 'teacher'].includes(membership.role)) {
+    redirect('/campeonatos/novo?error=' + encodeURIComponent('Apenas administradores e professores podem criar campeonatos.'));
+  }
+
   const v = parsed.data;
   const { data, error } = await supabase
     .from('championships')
     .insert({
-      user_id:    user.id,
+      school_id:  membership.school_id,
       name:       v.name,
       sport:      v.sport,
       category:   v.category,

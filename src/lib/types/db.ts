@@ -18,7 +18,7 @@ export type Profile = {
 
 export type Championship = {
   id: string;
-  user_id: string;
+  school_id: string;
   name: string;
   sport: SportKind;
   category: string;
@@ -29,6 +29,30 @@ export type Championship = {
   status: ChampStatus;
   public_slug: string;
   created_at: string;
+};
+
+export type MemberRole = 'school_admin' | 'teacher' | 'student';
+
+export type School = {
+  id: string;
+  name: string;
+  join_code: string;
+  plan: 'free' | 'pro';
+  created_at: string;
+};
+
+export type Membership = {
+  id: string;
+  school_id: string;
+  user_id: string;
+  role: MemberRole;
+  created_at: string;
+};
+
+export const ROLE_LABEL: Record<MemberRole, string> = {
+  school_admin: 'Administrador',
+  teacher:      'Professor',
+  student:      'Aluno',
 };
 
 export type Team = {
