@@ -1,0 +1,263 @@
+'use server';
+
+import { redirect } from 'next/navigation';
+import { revalidatePath } from 'next/cache';
+import { z } from 'zod';
+import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { generateSchedule } from '@/lib/schedule';
+import type { FormatKind } from '@/lib/types/db';
+
+const championshipSchema = z.object({
+  name:       z.string().min(2, 'Nome muito curto').max(80),
+  sport:      z.enum(['futsal', 'volei', 'basquete', 'handebol']),
+  category:   z.string().min(1, 'Informe a categoria').max(40),
+  location:   z.string().max(80).optional().or(z.literal('')),
+  start_date: z.string().optional().or(z.literal('')),
+  end_date:   z.string().optional().or(z.literal('')),
+  format:     z.enum(['round_robin', 'groups', 'knockout']),
+});
+
+export async function createChampionship(formData: FormData) {
+  const parsed = championshipSchema.safeParse(Object.fromEntries(formData.entries()));
+  if (!parsed.success) {
+    const msg = parsed.error.issues[0]?.message ?? 'Dados inválidos';
+    redirect('/campeonatos/novo?error=' + encodeURIComponent(msg));
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect('/login');
+
+  const v = parsed.data;
+  const { data, error } = await supabase
+    .from('championships')
+    .insert({
+      user_id:    user.id,
+      name:       v.name,
+      sport:      v.sport,
+      category:   v.category,
+      location:   v.location || null,
+      start_date: v.start_date || null,
+      end_date:   v.end_date || null,
+      format:     v.format,
+    })
+    .select('id')
+    .single();
+
+  if (error) {
+    redirect('/campeonatos/novo?error=' + encodeURIComponent(error.message));
+  }
+
+  revalidatePath('/dashboard');
+  redirect(`/campeonatos/${data!.id}`);
+}
+
+const teamSchema = z.object({
+  championship_id: z.string().uuid(),
+  name:            z.string().min(1, 'Informe o nome').max(60),
+  coach_name:      z.string().max(80).optional().or(z.literal('')),
+});
+
+export async function createTeam(formData: FormData) {
+  const parsed = teamSchema.safeParse(Object.fromEntries(formData.entries()));
+  if (!parsed.success) {
+    const msg = parsed.error.issues[0]?.message ?? 'Dados inválidos';
+    const cid = String(formData.get('championship_id') ?? '');
+    redirect(`/campeonatos/${cid}/equipes?error=${encodeURIComponent(msg)}`);
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const v = parsed.data;
+  const { error } = await supabase.from('teams').insert({
+    championship_id: v.championship_id,
+    name:            v.name,
+    coach_name:      v.coach_name || null,
+  });
+
+  if (error) {
+    redirect(`/campeonatos/${v.championship_id}/equipes?error=${encodeURIComponent(error.message)}`);
+  }
+  revalidatePath(`/campeonatos/${v.championship_id}/equipes`);
+  redirect(`/campeonatos/${v.championship_id}/equipes`);
+}
+
+export async function deleteTeam(formData: FormData) {
+  const id = String(formData.get('id') ?? '');
+  const cid = String(formData.get('championship_id') ?? '');
+  if (!id || !cid) return;
+  const supabase = await createSupabaseServerClient();
+  await supabase.from('teams').delete().eq('id', id);
+  revalidatePath(`/campeonatos/${cid}/equipes`);
+  redirect(`/campeonatos/${cid}/equipes`);
+}
+
+// ============================================================
+// Athletes
+// ============================================================
+const athleteSchema = z.object({
+  championship_id: z.string().uuid(),
+  team_id:         z.string().uuid('Selecione a equipe'),
+  name:            z.string().min(2, 'Nome muito curto').max(80),
+  birth_date:      z.string().optional().or(z.literal('')),
+  shirt_number:    z.string().optional().or(z.literal('')),
+});
+
+export async function createAthlete(formData: FormData) {
+  const parsed = athleteSchema.safeParse(Object.fromEntries(formData.entries()));
+  if (!parsed.success) {
+    const cid = String(formData.get('championship_id') ?? '');
+    redirect(`/campeonatos/${cid}/atletas?error=${encodeURIComponent(parsed.error.issues[0].message)}`);
+  }
+  const v = parsed.data;
+  const supabase = await createSupabaseServerClient();
+  const shirt = v.shirt_number ? Number.parseInt(v.shirt_number, 10) : null;
+  const { error } = await supabase.from('athletes').insert({
+    team_id:      v.team_id,
+    name:         v.name,
+    birth_date:   v.birth_date || null,
+    shirt_number: Number.isFinite(shirt as number) ? shirt : null,
+  });
+  if (error) {
+    redirect(`/campeonatos/${v.championship_id}/atletas?error=${encodeURIComponent(error.message)}`);
+  }
+  revalidatePath(`/campeonatos/${v.championship_id}/atletas`);
+  redirect(`/campeonatos/${v.championship_id}/atletas`);
+}
+
+export async function deleteAthlete(formData: FormData) {
+  const id  = String(formData.get('id') ?? '');
+  const cid = String(formData.get('championship_id') ?? '');
+  if (!id || !cid) return;
+  const supabase = await createSupabaseServerClient();
+  await supabase.from('athletes').delete().eq('id', id);
+  revalidatePath(`/campeonatos/${cid}/atletas`);
+  redirect(`/campeonatos/${cid}/atletas`);
+}
+
+// ============================================================
+// Schedule (matches)
+// ============================================================
+export async function generateScheduleAction(formData: FormData) {
+  const cid = String(formData.get('championship_id') ?? '');
+  if (!cid) redirect('/dashboard');
+
+  const supabase = await createSupabaseServerClient();
+  const { data: champ } = await supabase
+    .from('championships')
+    .select('id, format')
+    .eq('id', cid)
+    .single();
+  if (!champ) redirect('/dashboard');
+
+  const { data: teams } = await supabase
+    .from('teams')
+    .select('id')
+    .eq('championship_id', cid)
+    .order('name');
+
+  const teamIds = (teams ?? []).map((t) => t.id);
+  if (teamIds.length < 2) {
+    redirect(`/campeonatos/${cid}/tabela?error=${encodeURIComponent('Cadastre pelo menos 2 equipes antes de gerar a tabela.')}`);
+  }
+
+  let scheduled;
+  try {
+    scheduled = generateSchedule(champ.format as FormatKind, teamIds);
+  } catch (err) {
+    redirect(`/campeonatos/${cid}/tabela?error=${encodeURIComponent((err as Error).message)}`);
+  }
+
+  // Limpa partidas anteriores (regerar).
+  await supabase.from('matches').delete().eq('championship_id', cid);
+
+  const rows = scheduled.map((m) => ({
+    championship_id: cid,
+    team_a_id:       m.teamAId,
+    team_b_id:       m.teamBId,
+    round:           m.round,
+    phase:           m.phase,
+  }));
+
+  const { error } = await supabase.from('matches').insert(rows);
+  if (error) {
+    redirect(`/campeonatos/${cid}/tabela?error=${encodeURIComponent(error.message)}`);
+  }
+
+  // Marca campeonato como em andamento.
+  await supabase.from('championships').update({ status: 'active' }).eq('id', cid);
+
+  revalidatePath(`/campeonatos/${cid}`, 'layout');
+  redirect(`/campeonatos/${cid}/tabela`);
+}
+
+const resultSchema = z.object({
+  match_id:        z.string().uuid(),
+  championship_id: z.string().uuid(),
+  goals_team_a:    z.string().transform((s) => Number.parseInt(s, 10)),
+  goals_team_b:    z.string().transform((s) => Number.parseInt(s, 10)),
+});
+
+export async function saveResult(formData: FormData) {
+  const parsed = resultSchema.safeParse(Object.fromEntries(formData.entries()));
+  if (!parsed.success) return;
+  const v = parsed.data;
+  if (!Number.isFinite(v.goals_team_a) || !Number.isFinite(v.goals_team_b) ||
+      v.goals_team_a < 0 || v.goals_team_b < 0) {
+    redirect(`/campeonatos/${v.championship_id}/tabela?error=${encodeURIComponent('Placar inválido')}`);
+  }
+
+  const supabase = await createSupabaseServerClient();
+  // upsert por match_id (UNIQUE)
+  const { error } = await supabase.from('results').upsert(
+    { match_id: v.match_id, goals_team_a: v.goals_team_a, goals_team_b: v.goals_team_b },
+    { onConflict: 'match_id' },
+  );
+  if (error) {
+    redirect(`/campeonatos/${v.championship_id}/tabela?error=${encodeURIComponent(error.message)}`);
+  }
+  await supabase.from('matches').update({ status: 'finished' }).eq('id', v.match_id);
+
+  revalidatePath(`/campeonatos/${v.championship_id}`, 'layout');
+  redirect(`/campeonatos/${v.championship_id}/tabela`);
+}
+
+const scorerSchema = z.object({
+  championship_id: z.string().uuid(),
+  match_id:        z.string().uuid('Selecione a partida'),
+  athlete_id:      z.string().uuid('Selecione o atleta'),
+  goals:           z.string().transform((s) => Number.parseInt(s, 10)),
+});
+
+export async function registerScorer(formData: FormData) {
+  const parsed = scorerSchema.safeParse(Object.fromEntries(formData.entries()));
+  if (!parsed.success) {
+    const cid = String(formData.get('championship_id') ?? '');
+    redirect(`/campeonatos/${cid}/artilharia?error=${encodeURIComponent(parsed.error.issues[0].message)}`);
+  }
+  const v = parsed.data;
+  if (!Number.isFinite(v.goals) || v.goals < 1) {
+    redirect(`/campeonatos/${v.championship_id}/artilharia?error=${encodeURIComponent('Informe pelo menos 1 gol')}`);
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase.from('goal_scorers').upsert(
+    { match_id: v.match_id, athlete_id: v.athlete_id, goals: v.goals },
+    { onConflict: 'match_id,athlete_id' },
+  );
+  if (error) {
+    redirect(`/campeonatos/${v.championship_id}/artilharia?error=${encodeURIComponent(error.message)}`);
+  }
+
+  revalidatePath(`/campeonatos/${v.championship_id}/artilharia`);
+  redirect(`/campeonatos/${v.championship_id}/artilharia`);
+}
+
+export async function deleteScorer(formData: FormData) {
+  const id  = String(formData.get('id') ?? '');
+  const cid = String(formData.get('championship_id') ?? '');
+  if (!id || !cid) return;
+  const supabase = await createSupabaseServerClient();
+  await supabase.from('goal_scorers').delete().eq('id', id);
+  revalidatePath(`/campeonatos/${cid}/artilharia`);
+  redirect(`/campeonatos/${cid}/artilharia`);
+}

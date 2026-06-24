@@ -1,26 +1,45 @@
 @import "tailwindcss";
 
+/*
+ * Identidade MVP — Match, Victory & Performance
+ *   navy:    #0E2A47
+ *   orange:  #F39200
+ *   ink:     #0A1726 (texto)
+ *   surface: #F5F7FB (fundo claro)
+ */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --color-mvp-navy: #0E2A47;
+  --color-mvp-navy-dark: #091C30;
+  --color-mvp-orange: #F39200;
+  --color-mvp-orange-soft: #FFB347;
+  --color-mvp-ink: #0A1726;
+  --color-mvp-muted: #5B6B7D;
+  --color-mvp-surface: #F5F7FB;
+  --color-mvp-card: #FFFFFF;
+
+  --background: var(--color-mvp-surface);
+  --foreground: var(--color-mvp-ink);
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+
+  --color-navy: var(--color-mvp-navy);
+  --color-navy-dark: var(--color-mvp-navy-dark);
+  --color-orange: var(--color-mvp-orange);
+  --color-orange-soft: var(--color-mvp-orange-soft);
+  --color-ink: var(--color-mvp-ink);
+  --color-muted: var(--color-mvp-muted);
+  --color-surface: var(--color-mvp-surface);
+  --color-card: var(--color-mvp-card);
+
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
 }
 
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-sans), Arial, Helvetica, sans-serif;
 }
