@@ -83,19 +83,22 @@ export default async function DashboardPage() {
       </div>
 
       {isAdmin && membership.joinCode && (
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-orange/30 bg-orange/5 px-5 py-4">
+        <Link
+          href="/escola/membros"
+          className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-orange/30 bg-orange/5 px-5 py-4 transition-colors hover:bg-orange/10"
+        >
           <div>
             <p className="text-xs font-bold uppercase tracking-wide text-orange">
               Código da escola
             </p>
             <p className="mt-0.5 text-sm text-navy">
-              Compartilhe este código com professores e alunos da sua escola.
+              Compartilhe este código com professores e alunos. <span className="font-semibold">Ver membros →</span>
             </p>
           </div>
           <code className="rounded-lg bg-navy px-4 py-2 font-mono text-lg font-black tracking-widest text-white">
             {membership.joinCode}
           </code>
-        </div>
+        </Link>
       )}
 
       {counts.total === 0 ? (

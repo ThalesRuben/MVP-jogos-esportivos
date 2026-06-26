@@ -29,6 +29,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
                 Atletas
               </Link>
             )}
+            {membership.role === 'school_admin' && (
+              <Link href="/escola/membros" className="rounded-full px-3 py-1.5 text-white/80 transition-colors hover:bg-white/10 hover:text-white">
+                Membros
+              </Link>
+            )}
           </nav>
 
           <div className="flex items-center gap-4 text-sm">

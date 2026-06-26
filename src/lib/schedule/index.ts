@@ -7,6 +7,7 @@ export type { ScheduledMatch, ScheduleFormat, MatchPhase } from './types';
 export { generateRoundRobin } from './round-robin';
 export { generateGroups } from './groups';
 export { generateKnockoutFirstRound } from './knockout';
+export { planKnockoutAdvance, type FinishedKnockoutMatch, type AdvanceOutcome } from './advance';
 
 export function generateSchedule(
   format: ScheduleFormat,

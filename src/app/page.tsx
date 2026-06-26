@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { AthleteCard } from "@/components/athlete-card";
-import type { RankingEntry } from "@/lib/types/db";
+import { SPORT_LABEL, type RankingEntry, type SportKind } from "@/lib/types/db";
 
 const features = [
   { title: "Organize competições", body: "Crie campeonatos de futsal, vôlei, basquete ou handebol em menos de 5 minutos." },
@@ -11,10 +11,31 @@ const features = [
   { title: "Transparência",        body: "Portal público com URL compartilhável — toda a comunidade escolar acompanha junto." },
 ];
 
+type LandingHighlights = {
+  match: {
+    team_a_name: string;
+    team_b_name: string;
+    goals_team_a: number;
+    goals_team_b: number;
+  } | null;
+  championship: {
+    id: string;
+    name: string;
+    sport: SportKind;
+    category: string;
+    public_slug: string;
+  } | null;
+  standings: { team_name: string; pj: number; sg: number; pts: number }[];
+};
+
 export default async function Home() {
   const supabase = await createSupabaseServerClient();
-  const { data } = await supabase.rpc('get_global_ranking', { p_limit: 8 });
-  const ranking = ((data ?? []) as RankingEntry[]).slice(0, 8);
+  const [{ data: rankingData }, { data: highlightsData }] = await Promise.all([
+    supabase.rpc('get_global_ranking', { p_limit: 8 }),
+    supabase.rpc('get_landing_highlights'),
+  ]);
+  const ranking = ((rankingData ?? []) as RankingEntry[]).slice(0, 8);
+  const highlights = (highlightsData ?? null) as LandingHighlights | null;
   return (
     <div className="flex flex-1 flex-col">
       <header className="bg-navy text-white">
@@ -65,38 +86,7 @@ export default async function Home() {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-navy/10 bg-card p-8 shadow-xl shadow-navy/5">
-            <p className="text-sm text-muted">Próximos jogos · 7º A vs 7º B</p>
-            <div className="mt-4 grid grid-cols-3 items-center gap-4 text-center">
-              <div>
-                <p className="font-semibold text-navy">7º A</p>
-                <p className="text-3xl font-black text-orange">3</p>
-              </div>
-              <p className="text-sm font-medium text-muted">FINAL</p>
-              <div>
-                <p className="font-semibold text-navy">7º B</p>
-                <p className="text-3xl font-black text-navy">2</p>
-              </div>
-            </div>
-            <div className="mt-6 grid grid-cols-4 gap-2 text-center text-xs font-semibold text-muted">
-              <span>EQUIPE</span><span>PJ</span><span>SG</span><span>PTS</span>
-            </div>
-            <ul className="mt-1 divide-y divide-navy/5">
-              {[
-                ["7º A", 3, 5, 9],
-                ["6º A", 3, 2, 6],
-                ["7º B", 3, 0, 3],
-                ["6º B", 3, -7, 0],
-              ].map(([team, pj, sg, pts]) => (
-                <li key={team as string} className="grid grid-cols-4 py-2 text-sm">
-                  <span className="font-medium text-navy">{team}</span>
-                  <span className="text-center text-muted">{pj}</span>
-                  <span className="text-center text-muted">{sg}</span>
-                  <span className="text-center font-bold text-orange">{pts}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
+          <HeroCard highlights={highlights} />
         </section>
 
         {ranking.length > 0 && (
@@ -138,6 +128,87 @@ export default async function Home() {
       <footer className="border-t border-navy/10 py-6 text-center text-sm text-muted">
         MVP — Match, Victory &amp; Performance.
       </footer>
+    </div>
+  );
+}
+
+function HeroCard({ highlights }: { highlights: LandingHighlights | null }) {
+  const hasReal = highlights?.match && highlights.championship;
+  const isExample = !hasReal;
+  const m = highlights?.match;
+  const c = highlights?.championship;
+  const standings = highlights?.standings ?? [];
+
+  const fallback = {
+    teamA: '7º A', teamB: '7º B', ga: 3, gb: 2,
+    rows: [
+      { team_name: '7º A', pj: 3, sg:  5, pts: 9 },
+      { team_name: '6º A', pj: 3, sg:  2, pts: 6 },
+      { team_name: '7º B', pj: 3, sg:  0, pts: 3 },
+      { team_name: '6º B', pj: 3, sg: -7, pts: 0 },
+    ],
+  };
+
+  const teamA = m?.team_a_name ?? fallback.teamA;
+  const teamB = m?.team_b_name ?? fallback.teamB;
+  const ga = m?.goals_team_a ?? fallback.ga;
+  const gb = m?.goals_team_b ?? fallback.gb;
+  const rows = standings.length > 0 ? standings : fallback.rows;
+  const winnerSide = ga > gb ? 'a' : gb > ga ? 'b' : null;
+
+  return (
+    <div className="relative rounded-2xl border border-navy/10 bg-card p-8 shadow-xl shadow-navy/5">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-[11px] font-bold uppercase tracking-widest text-orange">
+            {isExample ? 'Exemplo de portal' : 'Último jogo · ao vivo'}
+          </p>
+          {hasReal ? (
+            <Link
+              href={`/c/${c!.public_slug}`}
+              className="mt-0.5 block truncate text-sm font-bold text-navy hover:text-orange"
+            >
+              {c!.name}
+            </Link>
+          ) : (
+            <p className="mt-0.5 text-sm font-bold text-navy">Copa Interclasses</p>
+          )}
+          <p className="text-[11px] text-muted">
+            {hasReal ? `${SPORT_LABEL[c!.sport]} · ${c!.category}` : 'Futsal · Fundamental II'}
+          </p>
+        </div>
+        {isExample && (
+          <span className="rounded-full bg-navy/5 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-muted">
+            Demo
+          </span>
+        )}
+      </div>
+
+      <div className="mt-5 grid grid-cols-3 items-center gap-4 text-center">
+        <div>
+          <p className={`font-semibold ${winnerSide === 'a' ? 'text-orange' : 'text-navy'}`}>{teamA}</p>
+          <p className={`text-3xl font-black ${winnerSide === 'a' ? 'text-orange' : 'text-navy'}`}>{ga}</p>
+        </div>
+        <p className="text-sm font-medium text-muted">FINAL</p>
+        <div>
+          <p className={`font-semibold ${winnerSide === 'b' ? 'text-orange' : 'text-navy'}`}>{teamB}</p>
+          <p className={`text-3xl font-black ${winnerSide === 'b' ? 'text-orange' : 'text-navy'}`}>{gb}</p>
+        </div>
+      </div>
+
+      <div className="mt-6 grid grid-cols-4 gap-2 text-center text-xs font-semibold text-muted">
+        <span className="text-left">EQUIPE</span><span>PJ</span><span>SG</span><span>PTS</span>
+      </div>
+      <ul className="mt-1 divide-y divide-navy/5">
+        {rows.map((r, i) => (
+          <li key={`${r.team_name}-${i}`} className="grid grid-cols-4 py-2 text-sm">
+            <span className="truncate font-medium text-navy">{r.team_name}</span>
+            <span className="text-center text-muted">{r.pj}</span>
+            <span className="text-center text-muted">{r.sg > 0 ? `+${r.sg}` : r.sg}</span>
+            <span className="text-center font-bold text-orange">{r.pts}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

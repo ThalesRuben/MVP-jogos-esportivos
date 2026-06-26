@@ -4,8 +4,8 @@ import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
-import { generateSchedule } from '@/lib/schedule';
-import type { FormatKind } from '@/lib/types/db';
+import { generateSchedule, planKnockoutAdvance, type FinishedKnockoutMatch } from '@/lib/schedule';
+import type { FormatKind, MatchPhase } from '@/lib/types/db';
 
 const championshipSchema = z.object({
   name:       z.string().min(2, 'Nome muito curto').max(80),
@@ -365,8 +365,87 @@ export async function saveResult(formData: FormData) {
   }
   await supabase.from('matches').update({ status: 'finished' }).eq('id', v.match_id);
 
+  await maybeAdvanceKnockout(supabase, v.championship_id);
+
   revalidatePath(`/campeonatos/${v.championship_id}`, 'layout');
   redirect(`/campeonatos/${v.championship_id}/tabela`);
+}
+
+type SupabaseLike = Awaited<ReturnType<typeof createSupabaseServerClient>>;
+
+const KNOCKOUT_PHASES: ReadonlySet<MatchPhase> = new Set([
+  'round_of_16', 'quarterfinal', 'semifinal', 'final', 'third_place',
+]);
+
+async function maybeAdvanceKnockout(supabase: SupabaseLike, championshipId: string): Promise<void> {
+  const { data: champ } = await supabase
+    .from('championships')
+    .select('format')
+    .eq('id', championshipId)
+    .single();
+  if (champ?.format !== 'knockout') return;
+
+  const { data: matchesRaw } = await supabase
+    .from('matches')
+    .select('id, phase, status, team_a_id, team_b_id, created_at, results(goals_team_a, goals_team_b)')
+    .eq('championship_id', championshipId);
+
+  type Row = {
+    id: string;
+    phase: MatchPhase;
+    status: 'scheduled' | 'finished';
+    team_a_id: string | null;
+    team_b_id: string | null;
+    created_at: string;
+    results: { goals_team_a: number; goals_team_b: number }[] | { goals_team_a: number; goals_team_b: number } | null;
+  };
+  const matches = (matchesRaw ?? []) as unknown as Row[];
+
+  const existingPhases = new Set<MatchPhase>(
+    matches.filter((m) => KNOCKOUT_PHASES.has(m.phase)).map((m) => m.phase),
+  );
+
+  const finished: FinishedKnockoutMatch[] = matches
+    .filter((m) => m.status === 'finished' && KNOCKOUT_PHASES.has(m.phase))
+    .map((m) => {
+      const r = Array.isArray(m.results) ? m.results[0] : m.results;
+      return r
+        ? {
+            id: m.id,
+            phase: m.phase,
+            teamAId: m.team_a_id,
+            teamBId: m.team_b_id,
+            goalsTeamA: r.goals_team_a,
+            goalsTeamB: r.goals_team_b,
+            createdAt: m.created_at,
+          }
+        : null;
+    })
+    .filter((m): m is FinishedKnockoutMatch => m !== null);
+
+  // Só avança se a fase atual está completa (todas as matches da fase finalizadas).
+  const currentPhaseCounts = new Map<MatchPhase, { total: number; finished: number }>();
+  for (const m of matches) {
+    if (!KNOCKOUT_PHASES.has(m.phase)) continue;
+    const c = currentPhaseCounts.get(m.phase) ?? { total: 0, finished: 0 };
+    c.total += 1;
+    if (m.status === 'finished') c.finished += 1;
+    currentPhaseCounts.set(m.phase, c);
+  }
+  const hasIncomplete = [...currentPhaseCounts.values()].some((c) => c.finished < c.total);
+  if (hasIncomplete) return;
+
+  const plan = planKnockoutAdvance(finished, existingPhases);
+  if (plan.kind !== 'advance' || plan.matches.length === 0) return;
+
+  const rows = plan.matches.map((m) => ({
+    championship_id: championshipId,
+    team_a_id: m.teamAId,
+    team_b_id: m.teamBId,
+    round: m.round,
+    phase: m.phase,
+  }));
+  await supabase.from('matches').insert(rows);
 }
 
 const scorerSchema = z.object({
