@@ -111,6 +111,13 @@ export default async function AtletasPage({ searchParams }: Props) {
                       {/* Preview da carta atual */}
                       <div className="self-start">
                         <AthleteCard entry={entry} />
+                        <a
+                          href={`/api/cartas/${a.id}`}
+                          download={`carta-${slugify(a.name)}.png`}
+                          className="mt-3 block w-full rounded-full border border-navy/15 px-3 py-1.5 text-center text-xs font-semibold text-navy transition-colors hover:bg-navy/5"
+                        >
+                          ⬇ Baixar PNG
+                        </a>
                       </div>
 
                       {/* Form de edição */}
@@ -165,4 +172,13 @@ export default async function AtletasPage({ searchParams }: Props) {
       )}
     </div>
   );
+}
+
+function slugify(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
 }

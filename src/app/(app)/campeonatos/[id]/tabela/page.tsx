@@ -140,7 +140,7 @@ export default async function TabelaPage({ params, searchParams }: Props) {
               const gb = m.results?.goals_team_b ?? '';
               return (
                 <li key={m.id} className="py-3">
-                  <form action={saveResult} className="grid grid-cols-[1fr_auto_1fr_auto] items-center gap-3">
+                  <form action={saveResult} className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:grid-cols-[1fr_auto_1fr_auto] sm:gap-3">
                     <input type="hidden" name="match_id" value={m.id} />
                     <input type="hidden" name="championship_id" value={id} />
                     <p className="text-right font-semibold text-navy">{teamA}</p>
@@ -166,7 +166,7 @@ export default async function TabelaPage({ params, searchParams }: Props) {
                     <p className="font-semibold text-navy">{teamB}</p>
                     <button
                       type="submit"
-                      className="rounded-full bg-orange/10 px-3 py-1 text-xs font-semibold text-navy transition-colors hover:bg-orange hover:text-white"
+                      className="col-span-3 rounded-full bg-orange/10 px-3 py-1 text-xs font-semibold text-navy transition-colors hover:bg-orange hover:text-white sm:col-span-1"
                     >
                       {m.status === 'finished' ? 'Atualizar' : 'Salvar'}
                     </button>

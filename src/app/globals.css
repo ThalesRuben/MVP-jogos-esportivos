@@ -43,3 +43,9 @@ body {
   color: var(--foreground);
   font-family: var(--font-sans), Arial, Helvetica, sans-serif;
 }
+
+@media print {
+  body { background: #ffffff; }
+  .no-print { display: none !important; }
+  @page { margin: 12mm; }
+}

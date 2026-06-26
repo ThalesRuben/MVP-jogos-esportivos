@@ -104,7 +104,15 @@ export default async function PortalPublicoPage({ params }: Props) {
               <p className="text-[11px] text-white/70">Jogos Escolares Pro</p>
             </div>
           </Link>
-          <p className="text-xs uppercase tracking-widest text-white/60">Portal público</p>
+          <div className="flex items-center gap-3">
+            <Link
+              href={`/c/${c.public_slug}/imprimir`}
+              className="rounded-full border border-white/20 px-3 py-1.5 text-xs font-semibold text-white/90 transition-colors hover:bg-white/10"
+            >
+              Imprimir / PDF
+            </Link>
+            <p className="hidden text-xs uppercase tracking-widest text-white/60 sm:block">Portal público</p>
+          </div>
         </div>
       </header>
 

@@ -46,7 +46,7 @@ export default async function EquipesPage({ params, searchParams }: Props) {
           <ul className="mt-4 divide-y divide-navy/10 rounded-xl border border-navy/10 bg-card">
             {list.map((t) => (
               <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <p className="font-semibold text-navy">
                     {isGroups && t.group_label && (
                       <span className="mr-2 inline-grid h-6 w-6 place-items-center rounded bg-navy text-[11px] font-black text-white">
@@ -57,7 +57,7 @@ export default async function EquipesPage({ params, searchParams }: Props) {
                   </p>
                   {t.coach_name && <p className="text-xs text-muted">Prof. {t.coach_name}</p>}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   {isGroups && (
                     <form action={updateTeamGroup} className="flex items-center gap-1">
                       <input type="hidden" name="id" value={t.id} />

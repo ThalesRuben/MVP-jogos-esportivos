@@ -86,13 +86,13 @@ function StandingsTable({
   title?: string;
 }) {
   return (
-    <div className="overflow-hidden rounded-xl border border-navy/10 bg-card shadow-sm">
+    <div className="overflow-x-auto rounded-xl border border-navy/10 bg-card shadow-sm">
       {title && (
         <p className="border-b border-navy/10 bg-navy/[0.04] px-4 py-2 text-sm font-black uppercase tracking-wide text-orange">
           {title}
         </p>
       )}
-      <table className="w-full text-sm">
+      <table className="w-full min-w-[480px] text-sm">
         <thead className="bg-navy text-white">
           <tr>
             <th className="w-10 px-3 py-2 text-left">#</th>
