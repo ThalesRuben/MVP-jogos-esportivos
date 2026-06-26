@@ -1,5 +1,11 @@
 import { createSupabaseServerClient } from '@/lib/supabase/server';
-import { computeStandings, groupStandings, type StandingsMatch, type StandingsResult } from '@/lib/standings';
+import {
+  computeStandings,
+  groupStandings,
+  type StandingsMatch,
+  type StandingsResult,
+  type StandingsRow,
+} from '@/lib/standings';
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -16,8 +22,12 @@ export default async function ClassificacaoPage({ params }: Props) {
     supabase.from('championships').select('format').eq('id', id).single(),
   ]);
 
-  const teamMap = new Map<string, string>((teams ?? []).map((t) => [t.id, t.name]));
-  const teamIds = (teams ?? []).map((t) => t.id);
+  const teamList = (teams ?? []) as { id: string; name: string; group_label: string | null }[];
+  const teamMap = new Map(teamList.map((t) => [t.id, t.name]));
+  const groupOf = new Map(teamList.map((t) => [t.id, t.group_label ?? null]));
+  const teamIds = teamList.map((t) => t.id);
+
+  const isGroups = champ?.format === 'groups';
 
   const standingsMatches: StandingsMatch[] = [];
   const standingsResults: StandingsResult[] = [];
@@ -26,23 +36,62 @@ export default async function ClassificacaoPage({ params }: Props) {
     results: { goals_team_a: number; goals_team_b: number }[] | { goals_team_a: number; goals_team_b: number } | null;
   }>) {
     if (!m.team_a_id || !m.team_b_id) continue;
-    // teams join group_label não vem aqui; standings com grupos ainda funcionam por team_id
-    standingsMatches.push({ id: m.id, teamAId: m.team_a_id, teamBId: m.team_b_id });
+    standingsMatches.push({
+      id: m.id,
+      teamAId: m.team_a_id,
+      teamBId: m.team_b_id,
+      groupLabel: isGroups ? (groupOf.get(m.team_a_id) ?? null) : null,
+    });
     const r = Array.isArray(m.results) ? m.results[0] : m.results;
     if (r) standingsResults.push({ matchId: m.id, goalsTeamA: r.goals_team_a, goalsTeamB: r.goals_team_b });
   }
 
   const rows = computeStandings(teamIds, standingsMatches, standingsResults);
+  // Garantir o group_label das equipes mesmo sem partidas no grupo
+  if (isGroups) {
+    for (const row of rows) {
+      if (!row.groupLabel) row.groupLabel = groupOf.get(row.teamId) ?? null;
+    }
+  }
+
   if (rows.length === 0) {
     return <p className="text-sm text-muted">Cadastre equipes e gere a tabela para ver a classificação.</p>;
   }
 
-  // Para formato grupos seria preciso preencher groupLabel — fora do MVP base.
-  void groupStandings;
-  void champ;
+  if (isGroups) {
+    const grouped = groupStandings(rows);
+    const sections = [...grouped.entries()];
+    return (
+      <div className="space-y-6">
+        {sections.map(([label, gRows]) => (
+          <StandingsTable
+            key={label}
+            title={label === '-' ? 'Sem grupo' : `Grupo ${label}`}
+            rows={gRows}
+            teamMap={teamMap}
+          />
+        ))}
+      </div>
+    );
+  }
 
+  return <StandingsTable rows={rows} teamMap={teamMap} />;
+}
+
+function StandingsTable({
+  rows, teamMap, title,
+}: {
+  rows: StandingsRow[];
+  teamMap: Map<string, string>;
+  title?: string;
+}) {
   return (
     <div className="overflow-hidden rounded-xl border border-navy/10 bg-card shadow-sm">
+      {title && (
+        <p className="border-b border-navy/10 bg-navy/[0.04] px-4 py-2 text-sm font-black uppercase tracking-wide text-orange">
+          {title}
+        </p>
+      )}
       <table className="w-full text-sm">
         <thead className="bg-navy text-white">
           <tr>

@@ -1,5 +1,5 @@
 import { createSupabaseServerClient } from '@/lib/supabase/server';
-import { generateScheduleAction, saveResult } from '../../actions';
+import { generateScheduleAction, saveResult, updateMatchSchedule } from '../../actions';
 
 type Props = {
   params: Promise<{ id: string }>;
@@ -13,6 +13,8 @@ type MatchRow = {
   round: number;
   phase: string;
   status: 'scheduled' | 'finished';
+  match_date: string | null;
+  location: string | null;
   results: { goals_team_a: number; goals_team_b: number } | null;
 };
 
@@ -28,9 +30,10 @@ export default async function TabelaPage({ params, searchParams }: Props) {
 
   const { data: matches } = await supabase
     .from('matches')
-    .select('id, team_a_id, team_b_id, round, phase, status, results(goals_team_a, goals_team_b)')
+    .select('id, team_a_id, team_b_id, round, phase, status, match_date, location, results(goals_team_a, goals_team_b)')
     .eq('championship_id', id)
     .order('round')
+    .order('match_date', { ascending: true, nullsFirst: false })
     .order('created_at');
 
   const teamMap = new Map<string, string>((teams ?? []).map((t) => [t.id, t.name]));
@@ -121,6 +124,8 @@ export default async function TabelaPage({ params, searchParams }: Props) {
                       {m.status === 'finished' ? 'Atualizar' : 'Salvar'}
                     </button>
                   </form>
+
+                  <ScheduleEditor matchId={m.id} championshipId={id} date={m.match_date} location={m.location} />
                 </li>
               );
             })}
@@ -129,4 +134,80 @@ export default async function TabelaPage({ params, searchParams }: Props) {
       ))}
     </div>
   );
+}
+
+function ScheduleEditor({
+  matchId, championshipId, date, location,
+}: {
+  matchId: string;
+  championshipId: string;
+  date: string | null;
+  location: string | null;
+}) {
+  const formatted = formatScheduleSummary(date, location);
+  const inputValue = toLocalInputValue(date);
+
+  return (
+    <details className="mt-1 group">
+      <summary className="cursor-pointer list-none text-xs text-muted hover:text-navy">
+        <span className="mr-1 text-orange">📅</span>
+        {formatted}
+        <span className="ml-2 text-[10px] uppercase tracking-wide text-orange group-open:hidden">editar</span>
+      </summary>
+      <form
+        action={updateMatchSchedule}
+        className="mt-2 grid gap-2 rounded-md border border-navy/10 bg-card p-3 sm:grid-cols-[1fr_1fr_auto]"
+      >
+        <input type="hidden" name="match_id" value={matchId} />
+        <input type="hidden" name="championship_id" value={championshipId} />
+        <label className="block">
+          <span className="text-[11px] font-semibold text-navy">Data e hora</span>
+          <input
+            name="match_date"
+            type="datetime-local"
+            defaultValue={inputValue}
+            className="mt-0.5 w-full rounded-md border border-navy/15 bg-white px-2 py-1 text-sm"
+          />
+        </label>
+        <label className="block">
+          <span className="text-[11px] font-semibold text-navy">Local</span>
+          <input
+            name="location"
+            type="text"
+            maxLength={80}
+            defaultValue={location ?? ''}
+            className="mt-0.5 w-full rounded-md border border-navy/15 bg-white px-2 py-1 text-sm"
+            placeholder="Quadra, ginásio…"
+          />
+        </label>
+        <button
+          type="submit"
+          className="self-end rounded-full bg-orange/10 px-3 py-1.5 text-xs font-semibold text-navy hover:bg-orange hover:text-white"
+        >
+          Atualizar agenda
+        </button>
+      </form>
+    </details>
+  );
+}
+
+function formatScheduleSummary(date: string | null, location: string | null): string {
+  if (!date && !location) return 'Sem data ou local definidos';
+  const parts: string[] = [];
+  if (date) {
+    const d = new Date(date);
+    if (!Number.isNaN(d.getTime())) {
+      parts.push(d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }));
+    }
+  }
+  if (location) parts.push(location);
+  return parts.join(' · ');
+}
+
+function toLocalInputValue(iso: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }

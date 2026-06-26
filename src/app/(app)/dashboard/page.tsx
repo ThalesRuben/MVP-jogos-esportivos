@@ -5,6 +5,17 @@ import { SPORT_LABEL, STATUS_LABEL, type Championship } from '@/lib/types/db';
 
 export const metadata = { title: 'Dashboard' };
 
+type UpcomingMatchRow = {
+  id: string;
+  championship_id: string;
+  round: number;
+  match_date: string | null;
+  location: string | null;
+  team_a: { name: string } | null;
+  team_b: { name: string } | null;
+  championship: { name: string } | null;
+};
+
 export default async function DashboardPage() {
   const membership = await getCurrentMembership();
   // Layout (app) já redireciona se não tiver — aqui é só safe guard.
@@ -14,15 +25,31 @@ export default async function DashboardPage() {
   const isAdmin   = membership.role === 'school_admin';
 
   const supabase = await createSupabaseServerClient();
-  const { data: championships } = await supabase
-    .from('championships')
-    .select('id, name, sport, category, status, start_date, end_date, public_slug')
-    .order('created_at', { ascending: false });
+  const [{ data: championships }, { data: upcomingRaw }] = await Promise.all([
+    supabase
+      .from('championships')
+      .select('id, name, sport, category, status, start_date, end_date, public_slug')
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('matches')
+      .select(`
+        id, championship_id, round, match_date, location,
+        team_a:teams!matches_team_a_id_fkey(name),
+        team_b:teams!matches_team_b_id_fkey(name),
+        championship:championships!inner(name)
+      `)
+      .eq('status', 'scheduled')
+      .order('match_date', { ascending: true, nullsFirst: false })
+      .order('round',      { ascending: true })
+      .limit(6),
+  ]);
 
   const list = (championships ?? []) as Pick<
     Championship,
     'id' | 'name' | 'sport' | 'category' | 'status' | 'start_date' | 'end_date' | 'public_slug'
   >[];
+
+  const upcoming = (upcomingRaw ?? []) as unknown as UpcomingMatchRow[];
 
   const counts = {
     total:    list.length,
@@ -74,25 +101,76 @@ export default async function DashboardPage() {
       {counts.total === 0 ? (
         <EmptyState canManage={canManage} />
       ) : (
-        <ul className="mt-8 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {list.map((c) => (
-            <li key={c.id}>
-              <Link
-                href={`/campeonatos/${c.id}`}
-                className="block h-full rounded-xl border border-navy/10 bg-card p-5 shadow-sm transition-shadow hover:shadow-md"
-              >
-                <p className="text-xs font-bold uppercase tracking-wide text-orange">
-                  {SPORT_LABEL[c.sport]} · {c.category}
-                </p>
-                <h2 className="mt-1 text-lg font-black text-navy">{c.name}</h2>
-                <p className="mt-2 text-xs text-muted">{STATUS_LABEL[c.status]}</p>
-              </Link>
-            </li>
-          ))}
-        </ul>
+        <>
+          {upcoming.length > 0 && <UpcomingMatches matches={upcoming} />}
+
+          <h2 className="mt-10 text-sm font-black uppercase tracking-wide text-orange">
+            Todos os campeonatos
+          </h2>
+          <ul className="mt-3 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {list.map((c) => (
+              <li key={c.id}>
+                <Link
+                  href={`/campeonatos/${c.id}`}
+                  className="block h-full rounded-xl border border-navy/10 bg-card p-5 shadow-sm transition-shadow hover:shadow-md"
+                >
+                  <p className="text-xs font-bold uppercase tracking-wide text-orange">
+                    {SPORT_LABEL[c.sport]} · {c.category}
+                  </p>
+                  <h2 className="mt-1 text-lg font-black text-navy">{c.name}</h2>
+                  <p className="mt-2 text-xs text-muted">{STATUS_LABEL[c.status]}</p>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </div>
   );
+}
+
+function UpcomingMatches({ matches }: { matches: UpcomingMatchRow[] }) {
+  return (
+    <section className="mt-8 rounded-2xl border border-navy/10 bg-card p-5 shadow-sm">
+      <div className="flex items-center justify-between">
+        <h2 className="text-sm font-black uppercase tracking-wide text-orange">Próximos jogos</h2>
+        <span className="text-xs text-muted">{matches.length} próximo(s)</span>
+      </div>
+      <ul className="mt-3 divide-y divide-navy/5">
+        {matches.map((m) => (
+          <li key={m.id}>
+            <Link
+              href={`/campeonatos/${m.championship_id}/tabela`}
+              className="grid grid-cols-[1fr_auto] items-center gap-3 py-3 transition-colors hover:bg-navy/[0.02]"
+            >
+              <div>
+                <p className="text-sm font-semibold text-navy">
+                  {m.team_a?.name ?? '—'} <span className="text-muted">×</span> {m.team_b?.name ?? '—'}
+                </p>
+                <p className="mt-0.5 text-xs text-muted">
+                  {m.championship?.name ?? '—'} · Rodada {m.round}
+                  {m.location && <> · {m.location}</>}
+                </p>
+              </div>
+              <p className="text-right text-xs font-medium text-navy">
+                {formatMatchDate(m.match_date)}
+              </p>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function formatMatchDate(value: string | null): string {
+  if (!value) return 'Sem data';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return 'Sem data';
+  return d.toLocaleString('pt-BR', {
+    day: '2-digit', month: '2-digit',
+    hour: '2-digit', minute: '2-digit',
+  });
 }
 
 function EmptyState({ canManage }: { canManage: boolean }) {

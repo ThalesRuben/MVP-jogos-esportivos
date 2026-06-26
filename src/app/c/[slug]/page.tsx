@@ -1,7 +1,10 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
-import { computeStandings, computeScorers, type StandingsMatch, type StandingsResult } from '@/lib/standings';
+import {
+  computeStandings, computeScorers, groupStandings,
+  type StandingsMatch, type StandingsResult, type StandingsRow,
+} from '@/lib/standings';
 import { AthleteCard } from '@/components/athlete-card';
 import { SPORT_LABEL, FORMAT_LABEL, type SportKind, type FormatKind, type RankingEntry } from '@/lib/types/db';
 
@@ -57,15 +60,28 @@ export default async function PortalPublicoPage({ params }: Props) {
   const { championship: c, teams, matches, scorers, ranking } = payload;
   const rankingList = (ranking ?? []).map((r) => ({ ...r, sport: c.sport }));
   const teamMap = new Map(teams.map((t) => [t.id, t.name]));
+  const groupOf = new Map(teams.map((t) => [t.id, t.group_label ?? null]));
+  const isGroups = c.format === 'groups';
 
   const standingsMatches: StandingsMatch[] = matches
     .filter((m) => m.team_a_id && m.team_b_id)
-    .map((m) => ({ id: m.id, teamAId: m.team_a_id!, teamBId: m.team_b_id! }));
+    .map((m) => ({
+      id: m.id,
+      teamAId: m.team_a_id!,
+      teamBId: m.team_b_id!,
+      groupLabel: isGroups ? (groupOf.get(m.team_a_id!) ?? null) : null,
+    }));
   const standingsResults: StandingsResult[] = matches
     .filter((m) => m.goals_team_a != null && m.goals_team_b != null)
     .map((m) => ({ matchId: m.id, goalsTeamA: m.goals_team_a!, goalsTeamB: m.goals_team_b! }));
 
   const standings = computeStandings(teams.map((t) => t.id), standingsMatches, standingsResults);
+  if (isGroups) {
+    for (const row of standings) {
+      if (!row.groupLabel) row.groupLabel = groupOf.get(row.teamId) ?? null;
+    }
+  }
+  const standingsGroups = isGroups ? [...groupStandings(standings).entries()] : null;
   const scorerRanking = computeScorers(scorers.map((s) => ({ athleteId: s.athlete_id, goals: s.goals })));
   const scorerNameMap = new Map(scorers.map((s) => [s.athlete_id, s.athlete_name]));
 
@@ -108,36 +124,19 @@ export default async function PortalPublicoPage({ params }: Props) {
           <h2 className="text-lg font-black text-navy">Classificação</h2>
           {standings.length === 0 ? (
             <p className="mt-2 text-sm text-muted">Tabela ainda não gerada.</p>
-          ) : (
-            <div className="mt-2 overflow-x-auto rounded-xl border border-navy/10 bg-card shadow-sm">
-              <table className="w-full text-sm">
-                <thead className="bg-navy text-white">
-                  <tr>
-                    <th className="w-10 px-3 py-2 text-left">#</th>
-                    <th className="px-3 py-2 text-left">Equipe</th>
-                    {['PJ','V','E','D','GP','GC','SG','PTS'].map((h) => (
-                      <th key={h} className="px-2 py-2 text-center">{h}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-navy/5">
-                  {standings.map((r, i) => (
-                    <tr key={r.teamId} className={i === 0 ? 'bg-orange/5' : ''}>
-                      <td className="px-3 py-2 font-bold text-navy">{i + 1}</td>
-                      <td className="px-3 py-2 font-semibold text-navy">{teamMap.get(r.teamId) ?? r.teamId}</td>
-                      <td className="px-2 py-2 text-center">{r.pj}</td>
-                      <td className="px-2 py-2 text-center">{r.v}</td>
-                      <td className="px-2 py-2 text-center">{r.e}</td>
-                      <td className="px-2 py-2 text-center">{r.d}</td>
-                      <td className="px-2 py-2 text-center">{r.gp}</td>
-                      <td className="px-2 py-2 text-center">{r.gc}</td>
-                      <td className="px-2 py-2 text-center">{r.sg}</td>
-                      <td className="px-2 py-2 text-center font-bold text-orange">{r.pts}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          ) : isGroups && standingsGroups ? (
+            <div className="mt-2 space-y-4">
+              {standingsGroups.map(([label, rows]) => (
+                <PublicStandingsTable
+                  key={label}
+                  rows={rows}
+                  teamMap={teamMap}
+                  title={label === '-' ? 'Sem grupo' : `Grupo ${label}`}
+                />
+              ))}
             </div>
+          ) : (
+            <PublicStandingsTable rows={standings} teamMap={teamMap} />
           )}
         </section>
 
@@ -152,14 +151,21 @@ export default async function PortalPublicoPage({ params }: Props) {
                   <h3 className="text-sm font-bold uppercase tracking-wide text-orange">Rodada {round}</h3>
                   <ul className="mt-2 divide-y divide-navy/5">
                     {list.map((m) => (
-                      <li key={m.id} className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 py-2 text-sm">
-                        <p className="text-right font-semibold text-navy">{teamMap.get(m.team_a_id ?? '') ?? '—'}</p>
-                        <p className="font-mono text-base font-black text-navy">
-                          {m.goals_team_a != null && m.goals_team_b != null
-                            ? `${m.goals_team_a} × ${m.goals_team_b}`
-                            : '— × —'}
-                        </p>
-                        <p className="font-semibold text-navy">{teamMap.get(m.team_b_id ?? '') ?? '—'}</p>
+                      <li key={m.id} className="py-2">
+                        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 text-sm">
+                          <p className="text-right font-semibold text-navy">{teamMap.get(m.team_a_id ?? '') ?? '—'}</p>
+                          <p className="font-mono text-base font-black text-navy">
+                            {m.goals_team_a != null && m.goals_team_b != null
+                              ? `${m.goals_team_a} × ${m.goals_team_b}`
+                              : '— × —'}
+                          </p>
+                          <p className="font-semibold text-navy">{teamMap.get(m.team_b_id ?? '') ?? '—'}</p>
+                        </div>
+                        {(m.match_date || m.location) && (
+                          <p className="mt-1 text-center text-[11px] text-muted">
+                            {formatPublicSchedule(m.match_date, m.location)}
+                          </p>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -202,6 +208,63 @@ export default async function PortalPublicoPage({ params }: Props) {
       <footer className="border-t border-navy/10 py-6 text-center text-sm text-muted">
         MVP — Match, Victory &amp; Performance.
       </footer>
+    </div>
+  );
+}
+
+function formatPublicSchedule(date: string | null, location: string | null): string {
+  const parts: string[] = [];
+  if (date) {
+    const d = new Date(date);
+    if (!Number.isNaN(d.getTime())) {
+      parts.push(d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }));
+    }
+  }
+  if (location) parts.push(location);
+  return parts.join(' · ');
+}
+
+function PublicStandingsTable({
+  rows, teamMap, title,
+}: {
+  rows: StandingsRow[];
+  teamMap: Map<string, string>;
+  title?: string;
+}) {
+  return (
+    <div className="overflow-x-auto rounded-xl border border-navy/10 bg-card shadow-sm">
+      {title && (
+        <p className="border-b border-navy/10 bg-navy/[0.04] px-4 py-2 text-sm font-black uppercase tracking-wide text-orange">
+          {title}
+        </p>
+      )}
+      <table className="w-full text-sm">
+        <thead className="bg-navy text-white">
+          <tr>
+            <th className="w-10 px-3 py-2 text-left">#</th>
+            <th className="px-3 py-2 text-left">Equipe</th>
+            {['PJ','V','E','D','GP','GC','SG','PTS'].map((h) => (
+              <th key={h} className="px-2 py-2 text-center">{h}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-navy/5">
+          {rows.map((r, i) => (
+            <tr key={r.teamId} className={i === 0 ? 'bg-orange/5' : ''}>
+              <td className="px-3 py-2 font-bold text-navy">{i + 1}</td>
+              <td className="px-3 py-2 font-semibold text-navy">{teamMap.get(r.teamId) ?? r.teamId}</td>
+              <td className="px-2 py-2 text-center">{r.pj}</td>
+              <td className="px-2 py-2 text-center">{r.v}</td>
+              <td className="px-2 py-2 text-center">{r.e}</td>
+              <td className="px-2 py-2 text-center">{r.d}</td>
+              <td className="px-2 py-2 text-center">{r.gp}</td>
+              <td className="px-2 py-2 text-center">{r.gc}</td>
+              <td className="px-2 py-2 text-center">{r.sg}</td>
+              <td className="px-2 py-2 text-center font-bold text-orange">{r.pts}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

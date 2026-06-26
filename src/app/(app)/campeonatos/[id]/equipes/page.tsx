@@ -1,5 +1,5 @@
 import { createSupabaseServerClient } from '@/lib/supabase/server';
-import { createTeam, deleteTeam } from '../../actions';
+import { createTeam, deleteTeam, updateTeamGroup } from '../../actions';
 import type { Team } from '@/lib/types/db';
 
 type Props = {
@@ -7,23 +7,37 @@ type Props = {
   searchParams: Promise<{ error?: string }>;
 };
 
+const GROUP_OPTIONS = ['A', 'B', 'C', 'D', 'E', 'F'];
+
 export default async function EquipesPage({ params, searchParams }: Props) {
   const { id } = await params;
   const { error } = await searchParams;
 
   const supabase = await createSupabaseServerClient();
-  const { data: teams } = await supabase
-    .from('teams')
-    .select('id, name, coach_name, group_label')
-    .eq('championship_id', id)
-    .order('name');
+  const [{ data: teams }, { data: champ }] = await Promise.all([
+    supabase
+      .from('teams')
+      .select('id, name, coach_name, group_label')
+      .eq('championship_id', id)
+      .order('group_label', { ascending: true, nullsFirst: false })
+      .order('name'),
+    supabase.from('championships').select('format').eq('id', id).single(),
+  ]);
 
   const list = (teams ?? []) as Pick<Team, 'id' | 'name' | 'coach_name' | 'group_label'>[];
+  const isGroups = champ?.format === 'groups';
 
   return (
     <div className="grid gap-8 md:grid-cols-[1fr_320px]">
       <section>
         <h2 className="text-lg font-black text-navy">Equipes cadastradas</h2>
+        {isGroups && (
+          <p className="mt-2 rounded-md bg-orange/10 px-3 py-2 text-xs text-navy">
+            Formato <strong>fase de grupos</strong>: defina o grupo (A, B, C…) de cada equipe.
+            Equipes sem grupo são ignoradas na geração da tabela. Se preferir, deixe em branco
+            e o sistema sorteia em grupos de 4 ao gerar a tabela.
+          </p>
+        )}
         {list.length === 0 ? (
           <p className="mt-4 rounded-md border border-dashed border-navy/15 bg-card p-6 text-center text-sm text-muted">
             Nenhuma equipe ainda. Cadastre a primeira ao lado.
@@ -31,21 +45,50 @@ export default async function EquipesPage({ params, searchParams }: Props) {
         ) : (
           <ul className="mt-4 divide-y divide-navy/10 rounded-xl border border-navy/10 bg-card">
             {list.map((t) => (
-              <li key={t.id} className="flex items-center justify-between px-4 py-3">
-                <div>
-                  <p className="font-semibold text-navy">{t.name}</p>
+              <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                <div className="min-w-0">
+                  <p className="font-semibold text-navy">
+                    {isGroups && t.group_label && (
+                      <span className="mr-2 inline-grid h-6 w-6 place-items-center rounded bg-navy text-[11px] font-black text-white">
+                        {t.group_label}
+                      </span>
+                    )}
+                    {t.name}
+                  </p>
                   {t.coach_name && <p className="text-xs text-muted">Prof. {t.coach_name}</p>}
                 </div>
-                <form action={deleteTeam}>
-                  <input type="hidden" name="id" value={t.id} />
-                  <input type="hidden" name="championship_id" value={id} />
-                  <button
-                    type="submit"
-                    className="rounded-full px-3 py-1 text-xs text-red-600 hover:bg-red-50"
-                  >
-                    Remover
-                  </button>
-                </form>
+                <div className="flex items-center gap-2">
+                  {isGroups && (
+                    <form action={updateTeamGroup} className="flex items-center gap-1">
+                      <input type="hidden" name="id" value={t.id} />
+                      <input type="hidden" name="championship_id" value={id} />
+                      <select
+                        name="group_label"
+                        defaultValue={t.group_label ?? ''}
+                        className="rounded-md border border-navy/15 bg-white px-2 py-1 text-xs"
+                      >
+                        <option value="">— sem grupo —</option>
+                        {GROUP_OPTIONS.map((g) => (<option key={g} value={g}>Grupo {g}</option>))}
+                      </select>
+                      <button
+                        type="submit"
+                        className="rounded-full bg-orange/10 px-2 py-1 text-[11px] font-semibold text-navy hover:bg-orange hover:text-white"
+                      >
+                        Salvar
+                      </button>
+                    </form>
+                  )}
+                  <form action={deleteTeam}>
+                    <input type="hidden" name="id" value={t.id} />
+                    <input type="hidden" name="championship_id" value={id} />
+                    <button
+                      type="submit"
+                      className="rounded-full px-3 py-1 text-xs text-red-600 hover:bg-red-50"
+                    >
+                      Remover
+                    </button>
+                  </form>
+                </div>
               </li>
             ))}
           </ul>

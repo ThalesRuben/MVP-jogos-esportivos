@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { getCurrentMembership } from '@/lib/auth';
 import {
   SPORT_LABEL, STATUS_LABEL, FORMAT_LABEL,
   type Championship,
@@ -13,7 +14,10 @@ type Props = {
 
 export default async function CampeonatoLayout({ children, params }: Props) {
   const { id } = await params;
-  const supabase = await createSupabaseServerClient();
+  const [supabase, membership] = await Promise.all([
+    createSupabaseServerClient(),
+    getCurrentMembership(),
+  ]);
   const { data } = await supabase
     .from('championships')
     .select('id, name, sport, category, format, status, public_slug')
@@ -22,6 +26,7 @@ export default async function CampeonatoLayout({ children, params }: Props) {
 
   if (!data) notFound();
   const c = data as Pick<Championship, 'id' | 'name' | 'sport' | 'category' | 'format' | 'status' | 'public_slug'>;
+  const canManage = membership?.role === 'school_admin' || membership?.role === 'teacher';
 
   const tabs = [
     { href: `/campeonatos/${id}`,                label: 'Visão geral' },
@@ -44,13 +49,23 @@ export default async function CampeonatoLayout({ children, params }: Props) {
           <h1 className="mt-1 text-3xl font-black text-navy">{c.name}</h1>
           <p className="mt-1 text-xs text-muted">Status: {STATUS_LABEL[c.status]}</p>
         </div>
-        <Link
-          href={`/c/${c.public_slug}`}
-          target="_blank"
-          className="rounded-full border border-navy/20 px-4 py-2 text-sm font-semibold text-navy transition-colors hover:bg-navy/5"
-        >
-          Portal público ↗
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          {canManage && (
+            <Link
+              href={`/campeonatos/${id}/editar`}
+              className="rounded-full border border-navy/20 px-4 py-2 text-sm font-semibold text-navy transition-colors hover:bg-navy/5"
+            >
+              Editar
+            </Link>
+          )}
+          <Link
+            href={`/c/${c.public_slug}`}
+            target="_blank"
+            className="rounded-full border border-navy/20 px-4 py-2 text-sm font-semibold text-navy transition-colors hover:bg-navy/5"
+          >
+            Portal público ↗
+          </Link>
+        </div>
       </div>
 
       <nav className="mt-6 flex flex-wrap gap-1 border-b border-navy/10">

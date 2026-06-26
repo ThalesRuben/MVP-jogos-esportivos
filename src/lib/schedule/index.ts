@@ -11,7 +11,7 @@ export { generateKnockoutFirstRound } from './knockout';
 export function generateSchedule(
   format: ScheduleFormat,
   teamIds: readonly string[],
-  opts: { groupSize?: number } = {},
+  opts: { groupSize?: number; groupOf?: ReadonlyMap<string, string> } = {},
 ): ScheduledMatch[] {
   switch (format) {
     case 'round_robin': return generateRoundRobin(teamIds);

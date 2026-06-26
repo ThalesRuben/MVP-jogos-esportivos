@@ -66,6 +66,56 @@ export async function createChampionship(formData: FormData) {
   redirect(`/campeonatos/${data!.id}`);
 }
 
+const updateChampionshipSchema = championshipSchema.extend({
+  id: z.string().uuid(),
+});
+
+export async function updateChampionship(formData: FormData) {
+  const parsed = updateChampionshipSchema.safeParse(Object.fromEntries(formData.entries()));
+  if (!parsed.success) {
+    const id = String(formData.get('id') ?? '');
+    const msg = parsed.error.issues[0]?.message ?? 'Dados inválidos';
+    redirect(`/campeonatos/${id}/editar?error=${encodeURIComponent(msg)}`);
+  }
+  const v = parsed.data;
+
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase
+    .from('championships')
+    .update({
+      name:       v.name,
+      sport:      v.sport,
+      category:   v.category,
+      location:   v.location || null,
+      start_date: v.start_date || null,
+      end_date:   v.end_date   || null,
+      format:     v.format,
+    })
+    .eq('id', v.id);
+
+  if (error) {
+    redirect(`/campeonatos/${v.id}/editar?error=${encodeURIComponent(error.message)}`);
+  }
+
+  revalidatePath('/dashboard');
+  revalidatePath(`/campeonatos/${v.id}`, 'layout');
+  redirect(`/campeonatos/${v.id}`);
+}
+
+export async function deleteChampionship(formData: FormData) {
+  const id = String(formData.get('id') ?? '');
+  if (!id) redirect('/dashboard');
+
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase.from('championships').delete().eq('id', id);
+  if (error) {
+    redirect(`/campeonatos/${id}/editar?error=${encodeURIComponent(error.message)}`);
+  }
+
+  revalidatePath('/dashboard');
+  redirect('/dashboard');
+}
+
 const teamSchema = z.object({
   championship_id: z.string().uuid(),
   name:            z.string().min(1, 'Informe o nome').max(60),
@@ -93,6 +143,23 @@ export async function createTeam(formData: FormData) {
   }
   revalidatePath(`/campeonatos/${v.championship_id}/equipes`);
   redirect(`/campeonatos/${v.championship_id}/equipes`);
+}
+
+const teamGroupSchema = z.object({
+  id:              z.string().uuid(),
+  championship_id: z.string().uuid(),
+  group_label:     z.string().max(4).optional().or(z.literal('')),
+});
+
+export async function updateTeamGroup(formData: FormData) {
+  const parsed = teamGroupSchema.safeParse(Object.fromEntries(formData.entries()));
+  if (!parsed.success) return;
+  const v = parsed.data;
+  const supabase = await createSupabaseServerClient();
+  const label = (v.group_label ?? '').trim().toUpperCase() || null;
+  await supabase.from('teams').update({ group_label: label }).eq('id', v.id);
+  revalidatePath(`/campeonatos/${v.championship_id}/equipes`);
+  revalidatePath(`/campeonatos/${v.championship_id}/classificacao`);
 }
 
 export async function deleteTeam(formData: FormData) {
@@ -165,24 +232,51 @@ export async function generateScheduleAction(formData: FormData) {
 
   const { data: teams } = await supabase
     .from('teams')
-    .select('id')
+    .select('id, group_label')
     .eq('championship_id', cid)
     .order('name');
 
-  const teamIds = (teams ?? []).map((t) => t.id);
+  const teamRows = (teams ?? []) as { id: string; group_label: string | null }[];
+  const teamIds = teamRows.map((t) => t.id);
   if (teamIds.length < 2) {
     redirect(`/campeonatos/${cid}/tabela?error=${encodeURIComponent('Cadastre pelo menos 2 equipes antes de gerar a tabela.')}`);
   }
 
+  const format = champ.format as FormatKind;
+  const userGroupOf =
+    format === 'groups'
+      ? new Map(teamRows.filter((t) => t.group_label).map((t) => [t.id, t.group_label!]))
+      : undefined;
+
   let scheduled;
   try {
-    scheduled = generateSchedule(champ.format as FormatKind, teamIds);
+    scheduled = generateSchedule(format, teamIds, { groupOf: userGroupOf });
   } catch (err) {
     redirect(`/campeonatos/${cid}/tabela?error=${encodeURIComponent((err as Error).message)}`);
   }
 
+  if (format === 'groups' && scheduled.length === 0) {
+    redirect(`/campeonatos/${cid}/tabela?error=${encodeURIComponent('Defina o grupo (A, B, C…) de cada equipe ou cadastre pelo menos 4 equipes para o sorteio automático.')}`);
+  }
+
   // Limpa partidas anteriores (regerar).
   await supabase.from('matches').delete().eq('championship_id', cid);
+
+  // Persiste os group_labels usados pelo gerador (caso tenha sido sorteio automático).
+  if (format === 'groups') {
+    const labelMap = new Map<string, string>();
+    for (const m of scheduled) {
+      if (!m.groupLabel) continue;
+      labelMap.set(m.teamAId, m.groupLabel);
+      labelMap.set(m.teamBId, m.groupLabel);
+    }
+    for (const [teamId, label] of labelMap) {
+      await supabase.from('teams').update({ group_label: label }).eq('id', teamId);
+    }
+  } else {
+    // Outros formatos não usam grupos — limpa labels antigas pra não confundir a UI.
+    await supabase.from('teams').update({ group_label: null }).eq('championship_id', cid);
+  }
 
   const rows = scheduled.map((m) => ({
     championship_id: cid,
@@ -202,6 +296,46 @@ export async function generateScheduleAction(formData: FormData) {
 
   revalidatePath(`/campeonatos/${cid}`, 'layout');
   redirect(`/campeonatos/${cid}/tabela`);
+}
+
+const matchScheduleSchema = z.object({
+  match_id:        z.string().uuid(),
+  championship_id: z.string().uuid(),
+  match_date:      z.string().optional().or(z.literal('')),
+  location:        z.string().max(80).optional().or(z.literal('')),
+});
+
+export async function updateMatchSchedule(formData: FormData) {
+  const parsed = matchScheduleSchema.safeParse(Object.fromEntries(formData.entries()));
+  if (!parsed.success) {
+    const cid = String(formData.get('championship_id') ?? '');
+    redirect(`/campeonatos/${cid}/tabela?error=${encodeURIComponent(parsed.error.issues[0].message)}`);
+  }
+  const v = parsed.data;
+
+  // <input type="datetime-local"> envia "YYYY-MM-DDTHH:mm" sem timezone.
+  // Tratamos como horário local do navegador convertendo via Date.
+  let matchDate: string | null = null;
+  if (v.match_date) {
+    const d = new Date(v.match_date);
+    if (Number.isNaN(d.getTime())) {
+      redirect(`/campeonatos/${v.championship_id}/tabela?error=${encodeURIComponent('Data inválida')}`);
+    }
+    matchDate = d.toISOString();
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase
+    .from('matches')
+    .update({ match_date: matchDate, location: v.location || null })
+    .eq('id', v.match_id);
+  if (error) {
+    redirect(`/campeonatos/${v.championship_id}/tabela?error=${encodeURIComponent(error.message)}`);
+  }
+
+  revalidatePath(`/campeonatos/${v.championship_id}/tabela`);
+  revalidatePath('/dashboard');
+  redirect(`/campeonatos/${v.championship_id}/tabela`);
 }
 
 const resultSchema = z.object({
